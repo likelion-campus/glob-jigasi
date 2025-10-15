@@ -260,29 +260,37 @@ public class VoskTranscriptionService
         @OnWebSocketClose
         public void onClose(int statusCode, String reason)
         {
-            logger.warn("STT WebSocket connection closed for participant " + debugName + 
-                       ". Status: " + statusCode + ", Reason: " + (reason != null ? reason : "Unknown"));
+            logger.debug("참가자 " + debugName + "의 onClose 호출됨 - " + 
+                        "현재 세션: " + (session != null ? "존재함" : "null") + 
+                        ", 상태코드: " + statusCode);
+            
+            logger.warn("참가자 " + debugName + "의 STT WebSocket 연결이 종료되었습니다. " + 
+                       "상태: " + statusCode + ", 이유: " + (reason != null ? reason : "알 수 없음"));
             
             // Clean up WebSocket session resources
-            cleanupWebSocketSession("connection closed - Status: " + statusCode);
+            cleanupWebSocketSession("연결 종료 - 상태: " + statusCode);
             
             this.session = null;
+            logger.debug("참가자 " + debugName + "의 세션이 null로 설정됨");
             
             // Notify participant about connection loss for potential retry
             if (participant != null && !participant.isCompleted()) {
-                logger.info("STT connection lost for participant " + debugName + 
-                           " (Status: " + statusCode + "). Will retry on next audio data.");
+                logger.info("참가자 " + debugName + "의 STT 연결이 끊어졌습니다 " + 
+                           "(상태: " + statusCode + "). 다음 오디오 데이터에서 재시도합니다.");
                 
                 // Reset retry counter for immediate reconnection attempt
                 participant.resetSttRetryCount();
             } else if (participant != null && participant.isCompleted()) {
-                logger.debug("Participant " + debugName + " has left - skipping STT reconnection");
+                logger.debug("참가자 " + debugName + "가 떠났습니다 - STT 재연결을 건너뜁니다");
             }
         }
 
         @OnWebSocketConnect
         public void onConnect(Session session)
         {
+            logger.debug("참가자 " + debugName + "의 onConnect 호출됨 - " + 
+                        "받은 세션: " + (session != null ? "존재함" : "null"));
+            
             this.session = session;
             
             // 연결 완료 시 재시도 카운터 리셋 (재시도 방지)
@@ -290,7 +298,8 @@ public class VoskTranscriptionService
                 participant.resetSttRetryCount();
             }
             
-            logger.info("STT WebSocket connection established for participant " + debugName);
+            logger.info("참가자 " + debugName + "의 STT WebSocket 연결이 설정되었습니다 - " + 
+                       "세션이 다음으로 설정됨: " + (this.session != null ? "존재함" : "null"));
         }
 
         @OnWebSocketMessage
@@ -384,11 +393,16 @@ public class VoskTranscriptionService
 
         public void sendRequest(TranscriptionRequest request)
         {
+            // Debug logging for session state
+            logger.debug("참가자 " + debugName + "에 대한 sendRequest 호출됨 - " + 
+                        "세션: " + (session != null ? "존재함" : "null") + 
+                        ", 열림상태: " + (session != null ? session.isOpen() : "N/A"));
+            
             // Check if session is still active before sending
             if (session == null || !session.isOpen())
             {
-                logger.warn("STT session is not available for participant " + debugName + 
-                           ". Session will be recreated on next audio data.");
+                logger.warn("참가자 " + debugName + "의 STT 세션을 사용할 수 없습니다. " + 
+                           "다음 오디오 데이터에서 세션이 재생성됩니다.");
                 return; // Skip this audio packet - session will be recreated by participant
             }
             
@@ -396,16 +410,16 @@ public class VoskTranscriptionService
             long currentTime = System.currentTimeMillis();
             long timeSinceLastResponse = currentTime - lastResponseTime;
             if (timeSinceLastResponse > RESPONSE_TIMEOUT_MS) {
-                logger.warn("STT response timeout for participant " + debugName + 
-                           " - no response for " + (timeSinceLastResponse / 1000) + "s (max: " + 
-                           (RESPONSE_TIMEOUT_MS / 1000) + "s). Closing connection.");
+                logger.warn("참가자 " + debugName + "의 STT 응답 시간 초과 - " + 
+                           (timeSinceLastResponse / 1000) + "초 동안 응답 없음 (최대: " + 
+                           (RESPONSE_TIMEOUT_MS / 1000) + "초). 연결을 종료합니다.");
                 
                 try {
                     if (session.isOpen()) {
                         session.close();
                     }
                 } catch (Exception e) {
-                    logger.warn("Error closing timed out STT connection for participant " + debugName + ": " + e.getMessage());
+                    logger.warn("참가자 " + debugName + "의 시간 초과된 STT 연결 종료 중 오류: " + e.getMessage());
                 }
                 
                 this.session = null;
@@ -476,32 +490,64 @@ public class VoskTranscriptionService
                     if (logger.isDebugEnabled()) {
                         logger.debug("Sending config to Vosk: " + configJsonStr);
                     }
+                    
+                    // Debug logging before sending config
+                    logger.debug("참가자 " + debugName + "에게 config 전송 준비 - " + 
+                               "세션: " + (session != null ? "존재함" : "null") + 
+                               ", 열림상태: " + (session != null ? session.isOpen() : "N/A"));
+                    
+                    if (session == null) {
+                        logger.error("중요: 참가자 " + debugName + "의 config 전송 전에 세션이 null입니다");
+                        return;
+                    }
+                    if (!session.isOpen()) {
+                        logger.error("중요: 참가자 " + debugName + "의 config 전송 전에 세션이 닫혀있습니다");
+                        return;
+                    }
+                    
                     session.getRemote().sendString(configJsonStr);
+                    logger.debug("참가자 " + debugName + "에게 config 전송 완료");
                 }
+                
+                // Debug logging before sending audio data
+                logger.debug("참가자 " + debugName + "에게 오디오 데이터 전송 준비 - " + 
+                           "세션: " + (session != null ? "존재함" : "null") + 
+                           ", 열림상태: " + (session != null ? session.isOpen() : "N/A"));
+                
+                if (session == null) {
+                    logger.error("중요: 참가자 " + debugName + "의 오디오 데이터 전송 전에 세션이 null입니다");
+                    return;
+                }
+                if (!session.isOpen()) {
+                    logger.error("중요: 참가자 " + debugName + "의 오디오 데이터 전송 전에 세션이 닫혀있습니다");
+                    return;
+                }
+                
                 ByteBuffer audioBuffer = ByteBuffer.wrap(request.getAudio());
                 session.getRemote().sendBytes(audioBuffer);
+                logger.debug("참가자 " + debugName + "에게 오디오 데이터 전송 완료");
             }
             catch (Exception e)
             {
                 String errorType = e.getClass().getSimpleName();
                 String errorMessage = e.getMessage() != null ? e.getMessage() : "Unknown error";
                 
-                logger.error("Error sending WebSocket request for participant " + debugName + 
-                           " [Type: " + errorType + ", Message: " + errorMessage + "]", e);
+                logger.error("참가자 " + debugName + "의 WebSocket 요청 전송 중 오류 " + 
+                           "[유형: " + errorType + ", 메시지: " + errorMessage + "]", e);
                 
                 // Clean up existing WebSocket session before marking as null
-                cleanupWebSocketSession("send failure");
+                cleanupWebSocketSession("전송 실패");
                 
                 // Mark session as null to trigger reconnection on next attempt
                 this.session = null;
                 
                 // Notify participant about send failure
                 if (participant != null && !participant.isCompleted()) {
-                    logger.info("STT send failed for participant " + debugName + 
-                               " due to " + errorType + ". Will retry on next audio data.");
+                    logger.info("참가자 " + debugName + "의 STT 전송 실패 - " + 
+                               errorType + "로 인함. 다음 오디오 데이터에서 재시도합니다.");
                     participant.resetSttRetryCount();
                 } else if (participant != null && participant.isCompleted()) {
-                    logger.debug("Participant " + debugName + " has left - skipping STT reconnection");
+                    logger.debug("참가자 " + debugName + "가 떠났습니다 - STT 재연결을 건너뜁니다");
                 }
             }
         }
@@ -517,45 +563,60 @@ public class VoskTranscriptionService
          */
         private void cleanupWebSocketSession(String reason)
         {
+            logger.debug("참가자 " + debugName + "의 cleanupWebSocketSession 호출됨 - " + 
+                        "세션: " + (session != null ? "존재함" : "null") + 
+                        ", 이유: " + reason);
+            
             if (session != null) {
                 try {
                     if (session.isOpen()) {
-                        logger.debug("Closing WebSocket session for participant " + debugName + 
-                                   " due to " + reason);
+                        logger.debug("참가자 " + debugName + "의 WebSocket 세션을 종료합니다 - " + 
+                                   "이유: " + reason);
                         session.close();
+                    } else {
+                        logger.debug("참가자 " + debugName + "의 WebSocket 세션이 이미 닫혀있습니다");
                     }
                 } catch (Exception e) {
-                    logger.warn("Error closing WebSocket session for participant " + debugName + 
-                               " during cleanup: " + e.getMessage());
+                    logger.warn("참가자 " + debugName + "의 WebSocket 세션 정리 중 종료 오류: " + e.getMessage());
                 }
+            } else {
+                logger.debug("참가자 " + debugName + "에게 정리할 세션이 없습니다");
             }
             
             // Clear listeners to prevent memory leaks
             listeners.clear();
             
-            logger.debug("WebSocket session cleanup completed for participant " + debugName + 
-                        " due to " + reason);
+            logger.debug("참가자 " + debugName + "의 WebSocket 세션 정리가 완료되었습니다 - " + 
+                        "이유: " + reason);
         }
 
         public void end()
         {
+            logger.debug("참가자 " + debugName + "의 end() 호출됨 - " + 
+                        "세션: " + (session != null ? "존재함" : "null"));
+            
             try
             {
                 if (session != null && session.isOpen()) {
+                    logger.debug("참가자 " + debugName + "에게 EOF 메시지 전송 중");
                     session.getRemote().sendString(EOF_MESSAGE);
+                    logger.debug("참가자 " + debugName + "에게 EOF 메시지 전송 완료");
+                } else {
+                    logger.debug("참가자 " + debugName + "에게 EOF를 전송할 열린 세션이 없습니다");
                 }
             }
             catch (Exception e)
             {
-                logger.error("Error to finalize websocket connection for participant " + debugName, e);
+                logger.error("참가자 " + debugName + "의 websocket 연결 종료 중 오류", e);
             }
             finally
             {
                 // Clean up WebSocket session resources
-                cleanupWebSocketSession("session ended");
+                cleanupWebSocketSession("세션 종료");
                 
                 // Mark session as null
                 this.session = null;
+                logger.debug("참가자 " + debugName + "의 end()에서 세션이 null로 설정됨");
             }
         }
 
