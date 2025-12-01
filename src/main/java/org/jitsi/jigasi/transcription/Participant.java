@@ -707,6 +707,12 @@ public class Participant
     {
         transcriber.executorService.execute(() ->
         {
+            if (audioFormat == null)
+            {
+                logger.warn("Audio format is null, cannot send transcription request for participant " + getDebugName());
+                return;
+            }
+
             TranscriptionService.StreamingRecognitionSession session = sessions.getOrDefault(getLanguageKey(), null);
             TranscriptionRequest request
                 = new TranscriptionRequest(audio,

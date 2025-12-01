@@ -218,6 +218,8 @@ public class VoskTranscriptionService
         implements StreamingRecognitionSession
     {
         private Session session;
+        /* The WebSocketClient for managing the connection */
+        private WebSocketClient ws;
         /* The name of the participant */
         private final String debugName;
         /* The participant object for accessing additional information */
@@ -246,7 +248,7 @@ public class VoskTranscriptionService
         {
             this.debugName = debugName;
             this.participant = participant;
-            WebSocketClient ws = new WebSocketClient();
+            this.ws = new WebSocketClient();
             ws.start();
             ws.connect(this, new URI(websocketUrl));
         }
@@ -255,6 +257,18 @@ public class VoskTranscriptionService
         public void onClose(int statusCode, String reason)
         {
             this.session = null;
+            try
+            {
+                if (ws != null)
+                {
+                    ws.stop();
+                    ws = null;
+                }
+            }
+            catch (Exception e)
+            {
+                logger.warn("Error stopping WebSocketClient in onClose for " + debugName, e);
+            }
         }
 
         @OnWebSocketConnect
@@ -332,61 +346,67 @@ public class VoskTranscriptionService
         {
             try
             {
+                if (session == null || session.getRemote() == null)
+                {
+                    logger.warn("Cannot send request for participant " + debugName + ": session not connected");
+                    return;
+                }
+
                 if (sampleRate < 0)
                 {
                     sampleRate = request.getFormat().getSampleRate();
-                    
+
                     // Build config JSON with user information
                     StringBuilder configJson = new StringBuilder();
                     configJson.append("{\"config\" : {");
                     configJson.append("\"sample_rate\" : ").append(sampleRate);
-                    
+
                     // Add participant information from debugName (format: roomId/participantName)
                     if (debugName != null && !debugName.isEmpty()) {
                         configJson.append(", \"debug_name\" : \"").append(debugName).append("\"");
-                        
+
                         // Extract room_id from debugName
                         String[] parts = debugName.split("/");
                         if (parts.length >= 2) {
                             configJson.append(", \"room_id\" : \"").append(parts[0]).append("\"");
-                            
+
                             // participant_id는 기존처럼 debugName에서 추출한 participant name 사용
                             String participantId = parts[1];
                             configJson.append(", \"participant_id\" : \"").append(participantId).append("\"");
                         }
                     }
-                    
+
                     // Add language if available
                     if (transcriptionTag != null && !transcriptionTag.isEmpty()) {
                         configJson.append(", \"language\" : \"").append(transcriptionTag).append("\"");
                     }
-                    
+
                     // Add participant information
                     if (participant != null) {
                         // Add moderator information
                         configJson.append(", \"is_moderator\" : ").append(participant.isModerator());
-                        
+
                         // Add role information
                         String role = participant.getChatMemberRole();
                         if (role != null && !role.isEmpty()) {
                             configJson.append(", \"role\" : \"").append(role).append("\"");
                         }
-                        
+
                         // Add stats_id as separate field if available
                         if (participant.getStatsId() != null && !participant.getStatsId().isEmpty()) {
                             configJson.append(", \"stats_id\" : \"").append(participant.getStatsId()).append("\"");
                         }
-                        
+
                         if (logger.isDebugEnabled()) {
-                            logger.debug("Participant info for Vosk - ID: " + participant.getDebugName() + 
-                                       ", is_moderator: " + participant.isModerator() + 
-                                       ", role: " + role + 
+                            logger.debug("Participant info for Vosk - ID: " + participant.getDebugName() +
+                                       ", is_moderator: " + participant.isModerator() +
+                                       ", role: " + role +
                                        ", stats_id: " + participant.getStatsId());
                         }
                     }
-                    
+
                     configJson.append("}}");
-                    
+
                     String configJsonStr = configJson.toString();
                     if (logger.isDebugEnabled()) {
                         logger.debug("Sending config to Vosk: " + configJsonStr);
@@ -411,11 +431,29 @@ public class VoskTranscriptionService
         {
             try
             {
-                session.getRemote().sendString(EOF_MESSAGE);
+                if (session != null)
+                {
+                    session.getRemote().sendString(EOF_MESSAGE);
+                }
             }
             catch (Exception e)
             {
                 logger.error("Error to finalize websocket connection for participant " + debugName, e);
+            }
+            finally
+            {
+                try
+                {
+                    if (ws != null)
+                    {
+                        ws.stop();
+                        ws = null;
+                    }
+                }
+                catch (Exception e)
+                {
+                    logger.error("Error stopping WebSocketClient for participant " + debugName, e);
+                }
             }
         }
 
