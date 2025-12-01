@@ -9,7 +9,7 @@ COPY src ./src
 RUN mvn clean compile -DskipTests
 
 # 2단계: 기본 Jitsi 이미지에서 수정된 클래스만 교체
-FROM jitsi/jigasi:stable-10184
+FROM jitsi/jigasi:stable-10431
 
 # 수정된 VoskTranscriptionService.class 파일을 기존 JAR에 덮어쓰기
 COPY --from=builder /app/target/classes/org/jitsi/jigasi/transcription/VoskTranscriptionService*.class /tmp/

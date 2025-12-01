@@ -3,7 +3,7 @@ version: "3.8"
 services:
   # 기본 Jitsi 이미지 사용하되, 수정된 JAR로 교체
   jigasi:
-    image: jitsi/jigasi:stable-10184
+    image: jitsi/jigasi:stable-10431
     container_name: jigasi-transcriber
     environment:
       # Jigasi 모드
